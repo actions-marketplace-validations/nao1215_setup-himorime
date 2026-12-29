@@ -114,10 +114,18 @@ resolve_version() {
   fi
 
   # Normalize: TAG keeps the leading v, NUM_VERSION drops it.
-  case "$requested" in
-    v*) TAG="$requested"          ; NUM_VERSION="${requested#v}" ;;
-    *)  TAG="v${requested}"       ; NUM_VERSION="$requested"     ;;
-  esac
+  local num="${requested#v}"
+
+  # himorime tags are vMAJOR.MINOR.PATCH with an optional pre-release or build
+  # suffix. Anything else (vv0.1.0, V0.1.0, Latest, 0.1) would otherwise be
+  # turned into a tag that only fails later as a 404 for an asset nobody asked
+  # for, and must not put arbitrary text into the download URL.
+  local semver='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
+  [[ "$num" =~ $semver ]] \
+    || die "invalid version '${INPUT_VERSION:-}': expected \"latest\", vX.Y.Z or X.Y.Z (for example v0.1.0)"
+
+  TAG="v${num}"
+  NUM_VERSION="$num"
 }
 
 # ---------------------------------------------------------------------------
@@ -188,8 +196,10 @@ extract_archive() {
       elif command -v pwsh >/dev/null 2>&1 || command -v powershell >/dev/null 2>&1; then
         local ps
         ps="$(command -v pwsh || command -v powershell)"
+        # PowerShell cannot open Git Bash paths such as /tmp/x, so pass the
+        # native form; Windows images without unzip reach this branch.
         "$ps" -NoProfile -NonInteractive -Command \
-          "Expand-Archive -Path '${archive}' -DestinationPath '${dest}' -Force"
+          "Expand-Archive -Path '$(to_github_path "$archive")' -DestinationPath '$(to_github_path "$dest")' -Force"
       else
         die "cannot extract ${archive}: neither unzip nor PowerShell is available"
       fi
